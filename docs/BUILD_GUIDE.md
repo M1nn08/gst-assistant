@@ -63,14 +63,16 @@ The repository is part of the resume: recruiters open it, so a clean history of 
    git config --global user.name "Mann Rana"
    git config --global user.email "his-github-email@example.com"
    ```
-2. On GitHub, create a **public** repository named `gst-assistant`. Leave “Add a README” and “.gitignore” unticked, because Step 1 creates both.
-3. After Step 1 creates the project, connect it and push:
+2. The repository already exists: [github.com/M1nn08/gst-assistant](https://github.com/M1nn08/gst-assistant) (public). It holds this guide in `docs/BUILD_GUIDE.md`, a starter README in `docs/README.md`, and a `.gitignore`. Step 1 clones it and builds the app inside it.
+3. After Step 1, push the new app:
 
    ```bash
-   git remote add origin https://github.com/<his-username>/gst-assistant.git
-   git branch -M main
-   git push -u origin main
+   git add -A
+   git commit -m "feat: create Next.js app"
+   git push
    ```
+
+   When the app is live, move the README content to a root `README.md` and fill it in (see the finishing section).
 4. Open `.gitignore` and make sure these lines are there (add any that are missing):
 
    ```
@@ -154,14 +156,15 @@ Goal: a blank Next.js 16 app running at `http://localhost:3000` and pushed to Gi
 1. Create the project:
 
    ```bash
-   npx create-next-app@latest gst-assistant
+   git clone https://github.com/M1nn08/gst-assistant.git
+   cd gst-assistant
+   npx create-next-app@latest .
    ```
 
    Accept the recommended defaults, and make sure **TypeScript, Tailwind CSS, App Router and the `src/` directory** are all on.
 2. Start it:
 
    ```bash
-   cd gst-assistant
    npm run dev
    ```
 
@@ -172,7 +175,7 @@ Goal: a blank Next.js 16 app running at `http://localhost:3000` and pushed to Gi
    ```bash
    npm install zod
    ```
-5. Commit and push (GitHub setup, point 3).
+5. Commit and push (GitHub setup, point 3). If create-next-app replaced .gitignore, add back the lines from point 4.
 
 **Four Next.js ideas to understand before moving on**
 
