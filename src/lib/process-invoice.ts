@@ -6,7 +6,7 @@ import { ExtractionError, extractInvoice as defaultExtract, type ExtractInvoice 
 import { runAllChecks, todayInIndia, type Issue } from "@/lib/checks";
 import { fromExtraction, inferDirection, type InvoiceData } from "@/lib/invoice-data";
 
-const STALE_PROCESSING_MS = 10 * 60 * 1000;
+import { STALE_PROCESSING_MS } from "@/lib/invoice-status";
 
 /** Finds an earlier invoice of the same business with the same supplier and invoice number. */
 async function findDuplicate(invoiceId: string, businessId: string, d: InvoiceData) {

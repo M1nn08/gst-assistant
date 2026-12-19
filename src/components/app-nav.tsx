@@ -13,7 +13,15 @@ const LINKS = [
 ];
 
 export function AppNav() {
-  const pathname = usePathname();
+  return <NavLinks pathname={usePathname()} />;
+}
+
+/** Shown while the current path is not known yet (static shell). */
+export function AppNavFallback() {
+  return <NavLinks pathname="" />;
+}
+
+function NavLinks({ pathname }: { pathname: string }) {
   return (
     <nav className="flex flex-wrap gap-1 text-sm">
       {LINKS.map((link) => {

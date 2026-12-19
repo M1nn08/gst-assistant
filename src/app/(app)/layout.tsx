@@ -1,7 +1,7 @@
 import Link from "next/link";
 import { Suspense } from "react";
 import { signOut } from "@/app/actions/auth";
-import { AppNav } from "@/components/app-nav";
+import { AppNav, AppNavFallback } from "@/components/app-nav";
 import { requireUser } from "@/lib/session";
 
 async function UserMenu() {
@@ -27,7 +27,9 @@ export default function AppLayout({ children }: LayoutProps<"/">) {
             <Link href="/dashboard" className="font-semibold">
               GST Assistant
             </Link>
-            <AppNav />
+            <Suspense fallback={<AppNavFallback />}>
+              <AppNav />
+            </Suspense>
           </div>
           <Suspense>
             <UserMenu />
