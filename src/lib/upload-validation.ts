@@ -33,7 +33,6 @@ export function checkUpload(bytes: Uint8Array): UploadCheck {
 /** A display-safe file name: no path parts, no control characters, at most 200 characters. */
 export function cleanFileName(name: string): string {
   const base = name.split(/[\\/]/).pop() ?? "";
-  // eslint-disable-next-line no-control-regex
   const cleaned = base.replace(/[\u0000-\u001f\u007f]/g, "").trim().slice(0, 200);
   return cleaned || "invoice";
 }
