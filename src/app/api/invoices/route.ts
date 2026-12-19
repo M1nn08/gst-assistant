@@ -1,3 +1,5 @@
+import { after } from "next/server";
+import { processInvoice } from "@/lib/process-invoice";
 import { requireBusinessForApi } from "@/lib/session";
 import { storeInvoiceUpload } from "@/lib/invoice-upload";
 import { MAX_UPLOAD_BYTES } from "@/lib/upload-validation";
@@ -30,6 +32,10 @@ export async function POST(request: Request) {
     if (!result.ok) {
       return Response.json({ error: result.error, invoiceId: result.existingInvoiceId }, { status: result.status });
     }
+    // Read the invoice with AI after the response is sent, so the upload
+    // returns at once. If the server restarts mid-way, the invoice stays in
+    // PROCESSING and can be retried from the invoice page after 10 minutes.
+    after(() => processInvoice(result.invoiceId));
     return Response.json({ id: result.invoiceId }, { status: 201 });
   } catch (error) {
     console.error("upload failed", { businessId: ctx.business.id, error: error instanceof Error ? error.message : "unknown" });

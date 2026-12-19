@@ -27,6 +27,14 @@ enum InvoiceDirection {
   SALE
 }
 
+enum DocumentType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+  CREDIT_NOTE
+  DEBIT_NOTE
+  OTHER
+}
+
 model Business {
   id        String    @id @default(cuid())
   userId    String    @unique
@@ -56,23 +64,39 @@ model Invoice {
 
   // Invoice fields (current values: AI-extracted, then owner-corrected)
   supplierName  String?
-  supplierGstin String?   @db.VarChar(15)
+  supplierGstin String?       @db.VarChar(15)
   buyerName     String?
-  buyerGstin    String?   @db.VarChar(15)
+  buyerGstin    String?       @db.VarChar(15)
   invoiceNumber String?
-  invoiceDate   DateTime? @db.Date
+  invoiceDate   DateTime?     @db.Date
   taxableValue  Int? // paise
   cgst          Int? // paise
   sgst          Int? // paise
   igst          Int? // paise
+  roundOff      Int? // paise, may be negative
   total         Int? // paise
+  documentType  DocumentType?
+  placeOfSupply String?       @db.Char(2) // GST state code
+
+  // AI extraction (Step 6) and validation (Step 7)
+  aiRaw           Json? // the model's output exactly as returned, never edited
+  aiModel         String?
+  uncertainFields String[]  @default([]) // fields the model marked as hard to read
+  issues          Json? // results of the code checks, see src/lib/checks.ts
+  errorMessage    String? // readable reason for FAILED
+  processedAt     DateTime?
+
+  // Set only when approved: "<businessId>:<supplier GSTIN>:<invoice number>".
+  // Unique, so the same supplier invoice can never be approved twice, while
+  // an unreviewed duplicate can still be stored and flagged for review.
+  approvedKey String? @unique
 
   createdAt DateTime      @default(now())
   updatedAt DateTime      @updatedAt
   lines     InvoiceLine[]
 
   @@unique([businessId, fileHash])
-  @@unique([businessId, supplierGstin, invoiceNumber])
+  @@index([businessId, supplierGstin, invoiceNumber])
   @@index([businessId, invoiceDate])
   @@index([businessId, status])
 }

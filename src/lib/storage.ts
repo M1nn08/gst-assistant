@@ -28,9 +28,10 @@ type Driver = {
 };
 
 function localDriver(): Driver {
-  const root = path.resolve(process.env.LOCAL_UPLOAD_DIR || "uploads");
+  // Runtime-only path: keep the bundler from tracing the whole project.
+  const root = path.resolve(/*turbopackIgnore: true*/ process.env.LOCAL_UPLOAD_DIR || "uploads");
   const full = (key: string) => {
-    const p = path.resolve(root, key);
+    const p = path.resolve(/*turbopackIgnore: true*/ root, key);
     if (!p.startsWith(root + path.sep)) throw new Error("Invalid storage key");
     return p;
   };
@@ -38,13 +39,13 @@ function localDriver(): Driver {
     async save(key, bytes) {
       const p = full(key);
       await mkdir(path.dirname(p), { recursive: true });
-      await writeFile(p, bytes, { flag: "wx", mode: 0o600 });
+      await writeFile(/*turbopackIgnore: true*/ p, bytes, { flag: "wx", mode: 0o600 });
     },
     async read(key) {
-      return new Uint8Array(await fsReadFile(full(key)));
+      return new Uint8Array(await fsReadFile(/*turbopackIgnore: true*/ full(key)));
     },
     async remove(key) {
-      await rm(full(key), { force: true });
+      await rm(/*turbopackIgnore: true*/ full(key), { force: true });
     },
   };
 }
