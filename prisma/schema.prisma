@@ -1,0 +1,94 @@
+// GST Assistant database schema (Prisma ORM 7, PostgreSQL).
+//
+// Money is stored as whole paise in integers (₹1,180.50 is 118050) so that no
+// floating-point rounding ever reaches the books. A 32-bit Int holds up to
+// ₹2,14,74,836.47 per amount; validation rejects larger amounts instead of
+// letting them overflow (see src/lib/money.ts).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InvoiceStatus {
+  UPLOADED // file stored, extraction not started
+  PROCESSING // extraction running
+  NEEDS_REVIEW // extracted, waiting for the owner to check and approve
+  APPROVED // reviewed and posted to the ledger; locked
+  FAILED // extraction failed; can be retried
+}
+
+enum InvoiceDirection {
+  PURCHASE
+  SALE
+}
+
+model Business {
+  id        String    @id @default(cuid())
+  userId    String    @unique
+  name      String
+  gstin     String    @unique @db.VarChar(15)
+  stateCode String    @db.Char(2)
+  address   String?
+  createdAt DateTime  @default(now())
+  updatedAt DateTime  @updatedAt
+  invoices  Invoice[]
+}
+
+model Invoice {
+  id         String            @id @default(cuid())
+  businessId String
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  status     InvoiceStatus     @default(UPLOADED)
+  direction  InvoiceDirection?
+
+  // Stored file (bytes live in file storage, never in the database)
+  fileKey  String @unique
+  fileName String
+  mimeType String
+  fileSize Int
+  fileHash String @db.Char(64) // SHA-256, hex
+
+  // Invoice fields (current values: AI-extracted, then owner-corrected)
+  supplierName  String?
+  supplierGstin String?   @db.VarChar(15)
+  buyerName     String?
+  buyerGstin    String?   @db.VarChar(15)
+  invoiceNumber String?
+  invoiceDate   DateTime? @db.Date
+  taxableValue  Int? // paise
+  cgst          Int? // paise
+  sgst          Int? // paise
+  igst          Int? // paise
+  total         Int? // paise
+
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  lines     InvoiceLine[]
+
+  @@unique([businessId, fileHash])
+  @@unique([businessId, supplierGstin, invoiceNumber])
+  @@index([businessId, invoiceDate])
+  @@index([businessId, status])
+}
+
+model InvoiceLine {
+  id           String  @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  position     Int // order on the printed invoice, from 0
+  description  String
+  hsnCode      String?
+  quantity     Float?
+  unit         String?
+  unitPrice    Int? // paise
+  taxRate      Float? // percent, e.g. 18
+  taxableValue Int? // paise
+  taxAmount    Int? // paise
+
+  @@unique([invoiceId, position])
+}

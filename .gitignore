@@ -38,3 +38,5 @@ Thumbs.db
 # misc
 *.pem
 .pnpm-debug.log*
+
+/src/generated/prisma
