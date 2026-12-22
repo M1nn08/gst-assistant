@@ -34,3 +34,9 @@ yarn-error.log*
 .DS_Store
 Thumbs.db
 .vercel
+
+# misc
+*.pem
+.pnpm-debug.log*
+
+/src/generated/prisma

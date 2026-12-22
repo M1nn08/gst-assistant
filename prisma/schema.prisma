@@ -1,0 +1,260 @@
+// GST Assistant database schema (Prisma ORM 7, PostgreSQL).
+//
+// Money is stored as whole paise in integers (₹1,180.50 is 118050) so that no
+// floating-point rounding ever reaches the books. A 32-bit Int holds up to
+// ₹2,14,74,836.47 per amount; validation rejects larger amounts instead of
+// letting them overflow (see src/lib/money.ts).
+
+generator client {
+  provider = "prisma-client"
+  output   = "../src/generated/prisma"
+}
+
+datasource db {
+  provider = "postgresql"
+}
+
+enum InvoiceStatus {
+  UPLOADED // file stored, extraction not started
+  PROCESSING // extraction running
+  NEEDS_REVIEW // extracted, waiting for the owner to check and approve
+  APPROVED // reviewed and posted to the ledger; locked
+  FAILED // extraction failed; can be retried
+}
+
+enum InvoiceDirection {
+  PURCHASE
+  SALE
+}
+
+enum DocumentType {
+  TAX_INVOICE
+  BILL_OF_SUPPLY
+  CREDIT_NOTE
+  DEBIT_NOTE
+  OTHER
+}
+
+model Business {
+  id             String         @id @default(cuid())
+  userId         String         @unique
+  user           User           @relation(fields: [userId], references: [id], onDelete: Restrict)
+  name           String
+  gstin          String         @unique @db.VarChar(15)
+  stateCode      String         @db.Char(2)
+  address        String?
+  createdAt      DateTime       @default(now())
+  updatedAt      DateTime       @updatedAt
+  invoices       Invoice[]
+  journalEntries JournalEntry[]
+  auditLogs      AuditLog[]
+}
+
+model Invoice {
+  id         String            @id @default(cuid())
+  businessId String
+  business   Business          @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  status     InvoiceStatus     @default(UPLOADED)
+  direction  InvoiceDirection?
+
+  // Stored file (bytes live in file storage, never in the database)
+  fileKey  String @unique
+  fileName String
+  mimeType String
+  fileSize Int
+  fileHash String @db.Char(64) // SHA-256, hex
+
+  // Invoice fields (current values: AI-extracted, then owner-corrected)
+  supplierName  String?
+  supplierGstin String?       @db.VarChar(15)
+  buyerName     String?
+  buyerGstin    String?       @db.VarChar(15)
+  invoiceNumber String?
+  invoiceDate   DateTime?     @db.Date
+  taxableValue  Int? // paise
+  cgst          Int? // paise
+  sgst          Int? // paise
+  igst          Int? // paise
+  roundOff      Int? // paise, may be negative
+  total         Int? // paise
+  documentType  DocumentType?
+  placeOfSupply String?       @db.Char(2) // GST state code
+
+  // AI extraction (Step 6) and validation (Step 7)
+  aiRaw           Json? // the model's output exactly as returned, never edited
+  aiModel         String?
+  uncertainFields String[]  @default([]) // fields the model marked as hard to read
+  issues          Json? // results of the code checks, see src/lib/checks.ts
+  errorMessage    String? // readable reason for FAILED
+  processedAt     DateTime?
+
+  // Set only when approved: "<businessId>:<supplier GSTIN>:<invoice number>".
+  // Unique, so the same supplier invoice can never be approved twice, while
+  // an unreviewed duplicate can still be stored and flagged for review.
+  approvedKey String? @unique
+
+  // Review (Step 8)
+  wasEdited    Boolean   @default(false) // owner changed something the AI read
+  approvedAt   DateTime?
+  approvedById String?
+
+  journalEntry JournalEntry?
+
+  createdAt DateTime      @default(now())
+  updatedAt DateTime      @updatedAt
+  lines     InvoiceLine[]
+
+  @@unique([businessId, fileHash])
+  @@index([businessId, supplierGstin, invoiceNumber])
+  @@index([businessId, invoiceDate])
+  @@index([businessId, status])
+}
+
+model InvoiceLine {
+  id           String  @id @default(cuid())
+  invoiceId    String
+  invoice      Invoice @relation(fields: [invoiceId], references: [id], onDelete: Cascade)
+  position     Int // order on the printed invoice, from 0
+  description  String
+  hsnCode      String?
+  quantity     Float?
+  unit         String?
+  unitPrice    Int? // paise
+  taxRate      Float? // percent, e.g. 18
+  taxableValue Int? // paise
+  taxAmount    Int? // paise
+
+  @@unique([invoiceId, position])
+}
+
+// ---------------------------------------------------------------------------
+// Double-entry ledger (Step 9). See src/lib/ledger.ts for the posting rules.
+//
+// Database rules that hold even if application code is wrong
+// (migration 'ledger'):
+//   - a line is either a debit or a credit, positive, never both
+//   - every journal entry balances (debits = credits), checked at commit
+//   - posted entries and their lines can't be updated or deleted
+// ---------------------------------------------------------------------------
+
+enum LedgerAccount {
+  PURCHASES // expense
+  SALES // income
+  INPUT_CGST // asset: input tax credit
+  INPUT_SGST // asset
+  INPUT_IGST // asset
+  OUTPUT_CGST // liability: tax payable
+  OUTPUT_SGST // liability
+  OUTPUT_IGST // liability
+  ACCOUNTS_PAYABLE // liability: owed to suppliers
+  ACCOUNTS_RECEIVABLE // asset: owed by customers
+  ROUND_OFF // income or expense, a few paise per invoice
+}
+
+model JournalEntry {
+  id         String       @id @default(cuid())
+  businessId String
+  business   Business     @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  invoiceId  String       @unique // one entry per invoice, ever
+  invoice    Invoice      @relation(fields: [invoiceId], references: [id], onDelete: Restrict)
+  date       DateTime     @db.Date
+  memo       String
+  postedById String
+  createdAt  DateTime     @default(now())
+  lines      LedgerLine[]
+
+  @@index([businessId, date])
+}
+
+model LedgerLine {
+  id      String        @id @default(cuid())
+  entryId String
+  entry   JournalEntry  @relation(fields: [entryId], references: [id], onDelete: Restrict)
+  account LedgerAccount
+  debit   Int           @default(0) // paise
+  credit  Int           @default(0) // paise
+
+  @@index([entryId])
+}
+
+/// Who did what, for invoices, the ledger and the business profile. Append-only.
+model AuditLog {
+  id         String   @id @default(cuid())
+  businessId String
+  business   Business @relation(fields: [businessId], references: [id], onDelete: Restrict)
+  userId     String?
+  action     String // e.g. invoice.approved, journal.posted, invoice.discarded
+  entityType String
+  entityId   String
+  details    Json?
+  createdAt  DateTime @default(now())
+
+  @@index([businessId, createdAt])
+  @@index([entityType, entityId])
+}
+
+// Authentication models below are generated by Better Auth (npx auth generate).
+
+model User {
+  id            String    @id
+  name          String
+  email         String
+  emailVerified Boolean   @default(false)
+  image         String?
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @updatedAt
+  sessions      Session[]
+  accounts      Account[]
+  business      Business?
+
+  @@unique([email])
+  @@map("user")
+}
+
+model Session {
+  id        String   @id
+  expiresAt DateTime
+  token     String
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+  ipAddress String?
+  userAgent String?
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([token])
+  @@index([userId])
+  @@map("session")
+}
+
+model Account {
+  id                    String    @id
+  accountId             String
+  providerId            String
+  userId                String
+  user                  User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  accessToken           String?
+  refreshToken          String?
+  idToken               String?
+  accessTokenExpiresAt  DateTime?
+  refreshTokenExpiresAt DateTime?
+  scope                 String?
+  password              String?
+  createdAt             DateTime  @default(now())
+  updatedAt             DateTime  @updatedAt
+
+  @@index([userId])
+  @@map("account")
+}
+
+model Verification {
+  id         String   @id
+  identifier String
+  value      String
+  expiresAt  DateTime
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @updatedAt
+
+  @@index([identifier])
+  @@map("verification")
+}
